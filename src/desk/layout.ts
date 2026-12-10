@@ -43,11 +43,15 @@ export function rotation(input: unknown): Rotation {
   return input as Rotation;
 }
 
+export function validateBox(box: Box, width: number, height: number, label: string): void {
+  integer(box.x, 0, width - 1, `${label}横坐标`);
+  integer(box.y, 0, height - 1, `${label}纵坐标`);
+  integer(box.width, 1, width - box.x, `${label}宽度`);
+  integer(box.height, 1, height - box.y, `${label}高度`);
+}
+
 export function validateTrim(value: Box, width: number, height: number): void {
-  integer(value.x, 0, width - 1, '裁切横坐标');
-  integer(value.y, 0, height - 1, '裁切纵坐标');
-  integer(value.width, 1, width - value.x, '裁切宽度');
-  integer(value.height, 1, height - value.y, '裁切高度');
+  validateBox(value, width, height, '裁切');
 }
 
 export function validateWork(work: Work): void {

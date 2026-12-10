@@ -1,5 +1,6 @@
 import { hex, integer, key, paperText, reject } from '../errors.js';
 import { type Box, layerCap, rotation, validateWork, type Layer, type Work } from '../desk/layout.js';
+import { validateSpot, type SpotOrder } from '../desk/spot.js';
 import { rasterCap } from '../plate/binary.js';
 import { readInk, type Ink, type PlateDraft } from '../plate/format.js';
 
@@ -95,6 +96,72 @@ export function window(value: unknown): import('../plate/region.js').Window {
     w: integer(obj.w, 1, rasterCap, '窗口宽'),
     h: integer(obj.h, 1, rasterCap, '窗口高'),
   };
+}
+
+/** 纸面小样窗口：同时接受 {x,y,width,height} 与 region 风格的 {x,y,w,h}。 */
+export function spotWindow(value: unknown): Box {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    reject('format', '小样窗口需要对象');
+  }
+  const obj = value as Record<string, unknown>;
+  const hasLong = Object.hasOwn(obj, 'width') || Object.hasOwn(obj, 'height');
+  const width = hasLong
+    ? integer(obj.width, 1, rasterCap, '小样窗口宽')
+    : integer(obj.w, 1, rasterCap, '小样窗口宽');
+  const height = hasLong
+    ? integer(obj.height, 1, rasterCap, '小样窗口高')
+    : integer(obj.h, 1, rasterCap, '小样窗口高');
+  return {
+    x: integer(obj.x, 0, rasterCap - 1, '小样窗口横坐标'),
+    y: integer(obj.y, 0, rasterCap - 1, '小样窗口纵坐标'),
+    width,
+    height,
+  };
+}
+
+/** 判断一份 JSON 是否携带显式纸面窗口（spot 作业）。 */
+export function isSpotJson(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return ['window', 'spot', 'scope', 'region'].some(key => Object.hasOwn(record, key));
+}
+
+/** 小样作业使用的窗口字段名（window 为正式名，其余为兼容别名）。 */
+function spotWindowValue(obj: Record<string, unknown>): unknown {
+  return obj.window ?? obj.spot ?? obj.scope ?? obj.region;
+}
+
+/**
+ * 小样作业 JSON：字段与 sample 作业一致，另需显式 window 指定小幅范围。
+ * 为便于复用既有整幅作业，允许附带 trim（仅校验，不作为窗口边界）。
+ */
+export function spotOrder(value: unknown): SpotOrder {
+  const obj = object(value);
+  const allowed = ['name', 'station', 'width', 'height', 'trim', 'window', 'spot', 'scope', 'region',
+    'pointBudget', 'inkBudget', 'layers'];
+  for (const field of ['name', 'station', 'width', 'height', 'pointBudget', 'inkBudget', 'layers']) {
+    if (!Object.hasOwn(obj, field)) reject('format', `缺少 ${field}`);
+  }
+  if (!spotWindowValue(obj)) reject('format', '缺少 window 小样窗口');
+  if (Object.keys(obj).some(key => !allowed.includes(key))) {
+    reject('format', '包含未登记输入字段');
+  }
+  const budget: Partial<Record<Ink, number>> = {};
+  for (const [color, amount] of Object.entries(object(obj.inkBudget))) {
+    budget[readInk(color)] = integer(amount, 0, 0xffffffff, '颜色总额度');
+  }
+  if (obj.trim !== undefined) trim(obj.trim);
+  const order: SpotOrder = {
+    name: paperText(obj.name, '作业名'),
+    station: key(obj.station, '工位'),
+    ...dimensions(obj),
+    window: spotWindow(spotWindowValue(obj)),
+    pointBudget: integer(obj.pointBudget, 1, 120, '单点额度'),
+    inkBudget: budget,
+    layers: list(obj.layers, 1, layerCap, '版层数').map(layer),
+  };
+  validateSpot(order);
+  return order;
 }
 
 function point(value: unknown) {

@@ -13,13 +13,13 @@ function readBox(reader: Cursor): Box {
   return { x: reader.short(), y: reader.short(), width: reader.short(), height: reader.short() };
 }
 
-function writeLayer(writer: BufferSink, layer: Layer): void {
+export function writeLayer(writer: BufferSink, layer: Layer): void {
   writer.text(layer.name, 24).text(layer.plate.studio, 24).text(layer.plate.id, 24)
     .short(layer.plate.revision).bytes(Buffer.from(layer.digest, 'hex')).byte(inks.indexOf(layer.ink))
     .short(layer.x + rasterCap).short(layer.y + rasterCap).short(layer.rotate);
 }
 
-function readLayer(reader: Cursor): Layer {
+export function readLayer(reader: Cursor): Layer {
   return {
     name: key(reader.text(24), '版层名'),
     plate: { studio: reader.text(24), id: reader.text(24), revision: reader.short() },

@@ -8,6 +8,16 @@ const rowEntryBytes = 2 + hashBytes;
 export const inks = ['black', 'gold', 'blue', 'red'] as const;
 export type Ink = typeof inks[number];
 
+/** 固定文件头：识别码 4 + 版本 1 + 目录长度 2 + 目录摘要 32。 */
+export const inkFixedHeader = 4 + 1 + 2 + hashBytes;
+export const catalogMax = 24 + 24 + 8 + rasterCap * rowEntryBytes;
+
+export interface ParsedCatalog {
+  readonly header: PlateHeader;
+  readonly lineSizes: number[];
+  readonly hashes: Buffer[];
+}
+
 export interface PlateHeader {
   readonly studio: string;
   readonly id: string;
@@ -90,23 +100,12 @@ export function encodePlate(draft: PlateDraft): Buffer {
   return output.finish();
 }
 
-function readHeader(reader: Cursor): { header: PlateHeader; lineSizes: number[]; hashes: Buffer[] } {
-  reader.tag(signature);
-  if (reader.byte() !== version) {
-    reject('format', '未知印版版本', 4);
-  }
-  const size = reader.short();
-  const max = 24 + 24 + 8 + rasterCap * rowEntryBytes;
-  if (size > max) {
-    reject('limit', '印版目录大小超过上限');
-  }
-  const expected = reader.bytes(hashBytes);
-  const start = reader.offset;
-  const directory = reader.bytes(size);
-  if (!sha(directory).equals(expected)) {
-    reject('digest', '目录校验失败，无法识别行边界', start);
-  }
-  const body = new Cursor(directory, start);
+/**
+ * 解析 INKB 目录（固定头之后的目录字节）。offsetBase 用于把错误偏移
+ * 还原成完整来件中的绝对位置；片段交接件单独携带目录时传 0。
+ */
+export function parseCatalog(directory: Buffer, offsetBase = 0): ParsedCatalog {
+  const body = new Cursor(directory, offsetBase);
   const header = {
     studio: body.text(24), id: body.text(24), revision: body.short(),
     ink: inks[body.byte()], width: body.short(), height: body.short(),
@@ -120,6 +119,38 @@ function readHeader(reader: Cursor): { header: PlateHeader; lineSizes: number[];
   }
   body.end();
   return { header, lineSizes, hashes };
+}
+
+export interface PlateCatalogView extends ParsedCatalog {
+  readonly catalog: Buffer;
+  readonly catalogHash: Buffer;
+}
+
+/** 读取完整印版来件的固定头与目录，供只携带真实行片段的交接件复用边界。 */
+export function readPlateCatalog(bytes: Buffer): PlateCatalogView {
+  if (bytes.length > plateCap) {
+    reject('limit', '印版来件超过大小限制');
+  }
+  return readHeader(new Cursor(bytes));
+}
+
+function readHeader(reader: Cursor): PlateCatalogView {
+  reader.tag(signature);
+  if (reader.byte() !== version) {
+    reject('format', '未知印版版本', 4);
+  }
+  const size = reader.short();
+  if (size > catalogMax) {
+    reject('limit', '印版目录大小超过上限');
+  }
+  const catalogHash = reader.bytes(hashBytes);
+  const start = reader.offset;
+  const catalog = reader.bytes(size);
+  if (!sha(catalog).equals(catalogHash)) {
+    reject('digest', '目录校验失败，无法识别行边界', start);
+  }
+  const parsed = parseCatalog(catalog, start);
+  return { ...parsed, catalog, catalogHash };
 }
 
 export function scanPlate(bytes: Buffer): PlateScan {

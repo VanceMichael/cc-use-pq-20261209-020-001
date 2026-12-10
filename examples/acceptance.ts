@@ -3,10 +3,12 @@ import { alignment, shelf, task } from './sample.js';
 import { Depot } from '../src/desk/depot.js';
 import { produce } from '../src/desk/impression.js';
 import { reconcile } from '../src/desk/inventory.js';
+import { spotProof, type SpotOrder } from '../src/desk/spot.js';
 import { finger } from '../src/plate/binary.js';
 import { scanPlate } from '../src/plate/format.js';
 import { regionOf } from '../src/plate/region.js';
 import { checkRelease, release } from '../src/receipt/archive.js';
+import { checkSpot, releaseSpot } from '../src/receipt/spot-archive.js';
 import { checkSlip, makeSlip } from '../src/receipt/register-slip.js';
 
 const { a, b, depot, work } = shelf();
@@ -32,7 +34,37 @@ assert.equal(reread.impression.supported, true);
 assert.equal(reread.impression.evidence[0].plateDigest, finger(a));
 assert.deepEqual(reread.impression, produce(depot, work));
 assert.equal(checkSlip(makeSlip(alignment, a)).proposal.rotate, 90);
+
+// 右下角小样只覆盖纸面 {x:3,y:2,w:4,h:4}：金版旋转后坏的第 1 行落在 x=2，
+// 完全不压窗口，因此同一受损来件仍可办理片段小样并离线复算。
+const cornerWork = task(a, damage);
+const corner: SpotOrder = {
+  name: cornerWork.name, station: cornerWork.station,
+  width: cornerWork.width, height: cornerWork.height,
+  window: { x: 3, y: 2, width: 4, height: 4 },
+  pointBudget: cornerWork.pointBudget, inkBudget: cornerWork.inkBudget,
+  layers: cornerWork.layers,
+};
+const cornerReport = spotProof(incomplete, corner);
+const cornerMissingLines = cornerReport.missing.map(segment => segment.line);
+assert.equal(cornerReport.supported, true, JSON.stringify(cornerReport.issues));
+assert.deepEqual(cornerMissingLines, []);
+assert.equal(cornerReport.peak, 7, '黑 2 与金 5 在纸面 (3,2) 正常叠印');
+const spotPacket = releaseSpot(incomplete, corner);
+const spotRead = checkSpot(spotPacket);
+assert.equal(spotRead.report.supported, true);
+assert.equal(spotRead.report.bitmapDigest, cornerReport.bitmapDigest);
+assert.deepEqual(spotRead.layers[1]!.fragmentLines, [0], '金版只携带窗口所需的第 0 行片段');
+assert.ok(spotPacket.length < finished.length, '片段交接件小于含全部原印版的完整交接件');
 console.log(JSON.stringify({
   missing: inspected.missing, quarantined: arrival.rows[1].status, released: reread.impression.supported,
   marked: reread.impression.marked, peak: reread.impression.peak,
+  spot: {
+    claimable: cornerReport.supported,
+    outsideBadRows: cornerReport.layers[1]!.arrivalBad,
+    missingSegments: cornerMissingLines,
+    peak: cornerReport.peak,
+    packetBytes: spotPacket.length,
+    fullBytes: finished.length,
+  },
 }));

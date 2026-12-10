@@ -62,3 +62,7 @@ export function checkRelease(source: Buffer): Handover {
   }
   return { receipt: finger(source), workDigest: finger(order), impression, sourceSizes };
 }
+
+/** 小样片段交接件与完整交接件同属领取台业务，从 archive 入口一并再导出。 */
+export { releaseSpot, checkSpot, spotTag, spotCap } from './spot-archive.js';
+export type { SpotHandover, SpotLayerCheck } from './spot-archive.js';

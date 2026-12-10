@@ -150,3 +150,10 @@ export function produce(depot: Depot, work: Work): Impression {
   }
   return sheet.result();
 }
+
+/**
+ * 指定小幅范围的打样与整幅打样共用同一套旋转/套准/印色/叠印规则；
+ * 这里从 spot 模块再导出，便于从 impression 入口统一引用。
+ */
+export { spotProof as produceSpot, renderSpot, spotRowSpan } from './spot.js';
+export type { SpotImpression, SpotOrder, SpotLayerReport } from './spot.js';

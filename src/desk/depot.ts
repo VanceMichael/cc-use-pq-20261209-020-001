@@ -85,4 +85,25 @@ export class Depot {
   bytes(ref: PlateRef, expect: string): Buffer {
     return Buffer.from(this.locate(ref, expect).input);
   }
+
+  /**
+   * 小样流程按版号取回运输来件：不要求整文件摘要与作业登记一致——
+   * 运输坏行会改变整文件摘要，但窗口所需行仍可逐行凭目录核验。
+   * 是否允许使用由小样引擎按坏行分布判定。
+   */
+  scanArrival(ref: PlateRef): PlateScan {
+    const selected = this.entries.get(refKey(ref));
+    if (!selected) {
+      reject('unknown', '未收到所登记的印版');
+    }
+    return structuredClone(selected.scan);
+  }
+
+  arrivalBytes(ref: PlateRef): Buffer {
+    const selected = this.entries.get(refKey(ref));
+    if (!selected) {
+      reject('unknown', '未收到所登记的印版');
+    }
+    return Buffer.from(selected.input);
+  }
 }
